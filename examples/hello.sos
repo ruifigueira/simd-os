@@ -1,0 +1,29 @@
+// hello.sos — Welcome to SIMD-OS (SIMD On Steroids)!
+// Every value is a 128-bit 4-lane vector. Every instruction is pure ARM64 NEON.
+
+fn norm_and_scale(v: f32x4, scale: f32x4) -> f32x4 {
+    normalize(v) * scale
+}
+
+fn main() -> f32x4 {
+    let a = [1.0, 2.0, 3.0, 4.0];
+    let b = [10.0, 20.0, 30.0, 40.0];
+
+    // Pure NEON vector arithmetic + swizzles
+    let reversed = a.wzyx;
+    emit(reversed);
+
+    // 4D dot product (broadcast across all 4 lanes via fmul + faddp + faddp)
+    emit(dot(a, b));
+
+    // Branchless predicated if/else -> compiles to NEON `bsl.16b`
+    let half_gt = if (a > 2.5) { a * 100.0 } else { -a };
+    emit(half_gt);
+
+    // Pure-SIMD trig (0 libm calls, 4 lanes at once!)
+    let angles = [0.0, 0.5235988, 1.0471976, 1.5707964]; // 0, 30, 60, 90 deg
+    emit(sin(angles));
+
+    // Final return value: normalized [3, 4, 0, 0] * 10 = [6, 8, 0, 0]
+    norm_and_scale([3.0, 4.0, 0.0, 0.0], 10.0)
+}

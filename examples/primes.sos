@@ -1,0 +1,32 @@
+// primes.sos — Parallel 4-Wide Primality Test + Bit-Manipulation in Pure SIMD!
+// Tests 4 candidate integers simultaneously via predicated trial division,
+// plus demonstrates pure-NEON `popcount` (`cnt` + `uaddlp`) and `clz`.
+
+fn is_prime4(n: i32x4) -> mask4 {
+    let mut prime = n >= 2;
+    let mut d = 2;
+    while (d * d <= n) {
+        let q = n / d;
+        let rem = n - q * d;
+        if (rem == 0) {
+            prime = false;
+        }
+        d += 1;
+    }
+    prime
+}
+
+fn main() -> mask4 {
+    // Check 4 numbers at once: 97 (prime), 100 (composite), 101 (prime), 121 (11*11, composite)
+    let nums = [97, 100, 101, 121];
+    emit(nums);
+
+    // Pure-NEON hardware bit population count (cnt + uaddlp + uaddlp)
+    emit(popcount(nums));
+
+    // Leading zeros (clz.4s)
+    emit(clz(nums));
+
+    // Returns [true, false, true, false]
+    is_prime4(nums)
+}

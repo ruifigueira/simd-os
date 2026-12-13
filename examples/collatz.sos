@@ -1,0 +1,32 @@
+// collatz.sos — 4 Divergent Collatz Trajectories in Lockstep Pure-SIMD!
+//
+// Each lane tracks a DIFFERENT starting integer [3, 7, 15, 27].
+// `while (n != 1)` loops while ANY lane is still != 1, using ZERO scalar GP registers
+// (only NEON `umaxv` + `fcmp` + `b.eq`), and automatically freezes finished lanes via `bsl.16b`!
+//
+// Expected stopping times:
+//   3  -> 7 steps
+//   7  -> 16 steps
+//   15 -> 17 steps
+//   27 -> 111 steps
+
+fn main() -> i32x4 {
+    let mut n = [3, 7, 15, 27];
+    let mut steps = 0;
+    let mut peak = n;
+
+    while (n != 1) {
+        if ((n & 1) == 0) {
+            n = n >> 1;
+        } else {
+            n = n * 3 + 1;
+        }
+        peak = max(peak, n);
+        steps += 1;
+    }
+
+    // Emit the peak value reached by each of the 4 trajectories ([16, 52, 160, 9232])
+    emit(peak);
+    // Return the exact Collatz stopping times ([7, 16, 17, 111])
+    steps
+}

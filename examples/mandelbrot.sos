@@ -1,0 +1,29 @@
+// mandelbrot.sos — 4-Pixels-At-Once Pure-SIMD Mandelbrot Fractal!
+// Computes 4 adjacent horizontal pixels in a SINGLE pure ARM64 NEON kernel call.
+// Divergent escape times are handled automatically by SIMD-OS's predicated `while` loop!
+
+kernel field(x: f32x4, y: f32x4, w: f32x4, h: f32x4) -> f32x4 {
+    let aspect = w / h;
+    let cx = (x / w - 0.5) * 2.8 * aspect - 0.55;
+    let cy = (y / h - 0.5) * 2.8;
+
+    let mut zx = 0.0;
+    let mut zy = 0.0;
+    let mut iter = 0.0;
+    let max_iter = 64.0;
+
+    while (zx * zx + zy * zy < 256.0 && iter < max_iter) {
+        let nx = zx * zx - zy * zy + cx;
+        let ny = 2.0 * zx * zy + cy;
+        zx = nx;
+        zy = ny;
+        iter += 1.0;
+    }
+
+    // Smooth coloring using pure-SIMD log2 (escape radius 256 eliminates banding!)
+    let escaped = iter < max_iter;
+    let r2 = max(zx * zx + zy * zy, 1.0001);
+    let smooth = iter + 1.0 - log2(max(log2(r2) * 0.5, 0.001));
+    let t = clamp(smooth / max_iter, 0.0, 1.0);
+    select(escaped, pow(t, 0.65), 0.0)
+}

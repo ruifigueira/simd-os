@@ -1,0 +1,109 @@
+// raymarch.sos — 3D Raymarched SDF Scene in 100% Pure ARM64 NEON SIMD!
+// Every 3D vector [x, y, z, 0] is a single 128-bit NEON register.
+// Features: sphere + torus union, checkered ground plane, soft shadows, Phong + Fresnel lighting.
+
+fn sd_sphere(p: f32x4, center: f32x4, radius: f32x4) -> f32x4 {
+    length3(p - center) - radius
+}
+
+fn sd_torus(p: f32x4, major: f32x4, minor: f32x4) -> f32x4 {
+    // Distance to torus in XZ plane: sqrt((sqrt(x^2 + z^2) - major)^2 + y^2) - minor
+    let qx = sqrt(p.x * p.x + p.z * p.z) - major;
+    let qy = p.y;
+    sqrt(qx * qx + qy * qy) - minor
+}
+
+fn scene_sdf(p: f32x4) -> f32x4 {
+    let d_sphere = sd_sphere(p, [0.0, 0.35, 0.0, 0.0], 0.72);
+    let d_orbit = sd_sphere(p, [1.15, 0.1, -0.45, 0.0], 0.35);
+    let d_ring = sd_torus(p - [0.0, 0.35, 0.0, 0.0], 1.25, 0.14);
+    let d_plane = p.y + 0.75;
+    min(min(d_sphere, d_orbit), min(d_ring, d_plane))
+}
+
+fn calc_normal(p: f32x4) -> f32x4 {
+    let e = 0.002;
+    let dx = scene_sdf(p + [0.002, 0.0, 0.0, 0.0]) - scene_sdf(p - [0.002, 0.0, 0.0, 0.0]);
+    let dy = scene_sdf(p + [0.0, 0.002, 0.0, 0.0]) - scene_sdf(p - [0.0, 0.002, 0.0, 0.0]);
+    let dz = scene_sdf(p + [0.0, 0.0, 0.002, 0.0]) - scene_sdf(p - [0.0, 0.0, 0.002, 0.0]);
+    let _ = e;
+    normalize3([dx.x, dy.x, dz.x, 0.0])
+}
+
+kernel shader(uv: f32x4, res: f32x4) -> f32x4 {
+    let _ = res;
+    let ro = [0.0, 0.75, -3.1, 0.0];
+    let rd = normalize3([uv.x, uv.y - 0.12, 1.75, 0.0]);
+
+    // Raymarch loop — 0 scalar GP registers!
+    let mut t = 0.0;
+    let mut hit = false;
+    let mut steps = 0;
+
+    while (steps < 72 && t < 24.0 && !hit) {
+        let p = ro + rd * t;
+        let d = scene_sdf(p);
+        if (d < 0.0025) {
+            hit = true;
+        } else {
+            t += d;
+        }
+        steps += 1;
+    }
+
+    // Sky gradient background
+    let sky_t = clamp(uv.y * 0.5 + 0.5, 0.0, 1.0);
+    let sky = mix([0.07, 0.09, 0.18, 1.0], [0.22, 0.42, 0.78, 1.0], sky_t);
+
+    if (!hit) {
+        return sky;
+    }
+
+    let pos = ro + rd * t;
+    let n = calc_normal(pos);
+    let light_dir = normalize3([0.65, 0.85, -0.55, 0.0]);
+
+    // Material color (checkered floor vs metallic spheres & golden torus)
+    let is_floor = pos.y < -0.73;
+    let check_x = floor(pos.x * 1.5);
+    let check_z = floor(pos.z * 1.5);
+    let parity = mod(check_x + check_z, 2.0);
+    let floor_col = select(parity > 0.5, [0.85, 0.86, 0.90, 1.0], [0.18, 0.21, 0.28, 1.0]);
+
+    let d_ring = sd_torus(pos - [0.0, 0.35, 0.0, 0.0], 1.25, 0.14);
+    let d_orbit = sd_sphere(pos, [1.15, 0.1, -0.45, 0.0], 0.35);
+    let obj_col = if (d_ring < 0.02) {
+        [0.98, 0.72, 0.18, 1.0] // gold ring
+    } else if (d_orbit < 0.02) {
+        [0.18, 0.88, 0.78, 1.0] // cyan orb
+    } else {
+        [0.95, 0.24, 0.42, 1.0] // crimson hero sphere
+    };
+    let albedo = select(is_floor, floor_col, obj_col);
+
+    // Simple hard/soft shadow ray
+    let mut st = 0.04;
+    let mut shadow = 1.0;
+    let mut sstep = 0;
+    while (sstep < 16 && st < 6.0) {
+        let sd = scene_sdf(pos + light_dir * st);
+        shadow = min(shadow, clamp(6.0 * sd / st, 0.0, 1.0));
+        st += max(sd, 0.05);
+        sstep += 1;
+    }
+
+    // Phong diffuse + specular + rim
+    let diff = max(dot3(n, light_dir), 0.0) * (0.25 + 0.75 * shadow);
+    let half_v = normalize3(light_dir - rd);
+    let spec = pow(max(dot3(n, half_v), 0.0), 32.0) * shadow;
+    let rim = pow(clamp(1.0 - max(dot3(n, -rd), 0.0), 0.0, 1.0), 3.0);
+
+    let lit = albedo * (0.16 + 0.92 * diff) + [1.0, 0.96, 0.9, 0.0] * (spec * 0.65) + [0.35, 0.55, 1.0, 0.0] * (rim * 0.35);
+
+    // Distance fog into sky
+    let fog = clamp(1.0 - exp(-0.018 * t * t), 0.0, 1.0);
+    let col = mix(lit, sky, fog);
+
+    // Gamma correction (pure-SIMD sqrt!)
+    sqrt(clamp(col, 0.0, 1.0))
+}

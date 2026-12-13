@@ -1,0 +1,31 @@
+// plasma.sos — 4-Pixels-At-Once Full TrueColor RGB Plasma Shader in Pure SIMD!
+// Uses pure-NEON `sin` and `cos` (0 libm calls, 0 scalar GP instructions).
+
+const TAU: f32x4 = 6.2831853;
+
+kernel rgb4(x: f32x4, y: f32x4, w: f32x4, h: f32x4) -> f32x4 {
+    let u = (x / w) * 2.0 - 1.0;
+    let v = (y / h) * 2.0 - 1.0;
+    let aspect = w / h;
+    let px = u * aspect;
+    let py = v;
+
+    let d1 = sqrt((px - 0.5) * (px - 0.5) + (py + 0.3) * (py + 0.3));
+    let d2 = sqrt((px + 0.6) * (px + 0.6) + (py - 0.4) * (py - 0.4));
+
+    let wave = sin(px * 4.5)
+        + cos(py * 4.5)
+        + sin((px + py) * 3.5)
+        + sin(d1 * 9.0)
+        + cos(d2 * 8.0);
+    let t = wave * 0.12 + 0.5;
+
+    let r = 0.5 + 0.5 * cos(TAU * (t + 0.00));
+    let g = 0.5 + 0.5 * cos(TAU * (t + 0.33));
+    let b = 0.5 + 0.5 * cos(TAU * (t + 0.67));
+
+    // Stream R, G, B via pure NEON `st1 {vN.4s}, [x0], #16`!
+    emit(r);
+    emit(g);
+    b
+}

@@ -1,0 +1,13 @@
+[package]
+name = "simd-os"
+version = "0.1.0"
+edition = "2024"
+description = "SIMD-OS (SIMD On Steroids): a programming language that compiles to 100% pure ARM64 NEON SIMD instructions"
+
+[[bin]]
+name = "simdos"
+path = "src/main.rs"
+
+[lib]
+name = "simd_os"
+path = "src/lib.rs"

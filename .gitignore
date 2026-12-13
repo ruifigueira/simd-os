@@ -1,0 +1,6 @@
+/target
+*.ppm
+*.wav
+*.o
+*.s
+.DS_Store

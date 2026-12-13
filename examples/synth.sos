@@ -1,0 +1,31 @@
+// synth.sos — Pure-SIMD 4-Samples-At-Once FM Synthesizer Chord!
+// Generates a lush, shimmering A-minor 9 FM synth chord using ONLY ARM64 NEON instructions.
+// Run with: simdos run examples/synth.sos --wav chord.wav --duration 2.5
+
+const TAU: f32x4 = 6.2831853;
+
+fn fm_voice(t: f32x4, freq: f32x4, mod_ratio: f32x4, mod_depth: f32x4) -> f32x4 {
+    let modulator = sin(TAU * freq * mod_ratio * t) * mod_depth;
+    sin(TAU * freq * t + modulator)
+}
+
+kernel audio(t: f32x4, sr: f32x4) -> f32x4 {
+    let _ = sr;
+    // Smooth attack + exponential decay envelope
+    let attack = clamp(t * 25.0, 0.0, 1.0);
+    let decay = exp(-t * 1.15);
+    let env = attack * decay;
+
+    // Shimmering FM modulation index decays over time
+    let idx = 1.6 * exp(-t * 1.8) + 0.25;
+
+    // A minor 9 chord: A3 (220Hz), C4 (261.63Hz), E4 (329.63Hz), B4 (493.88Hz)
+    let v1 = fm_voice(t, 220.00, 2.0, idx);
+    let v2 = fm_voice(t, 261.63, 2.0, idx * 0.8);
+    let v3 = fm_voice(t, 329.63, 1.5, idx * 0.7);
+    let v4 = fm_voice(t, 493.88, 1.0, idx * 0.5);
+
+    // Gentle vibrato + soft saturation
+    let mix_sig = (v1 + v2 * 0.85 + v3 * 0.85 + v4 * 0.6) * 0.28 * env;
+    clamp(mix_sig, -0.98, 0.98)
+}
